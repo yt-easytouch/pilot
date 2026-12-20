@@ -794,6 +794,7 @@ class BenchConfig:
             "jwt_secret": self.admin.jwt_secret,
             "recovery_codes": self.admin.recovery_codes,
             "terminal_only": self.admin.terminal_only,
+            "locked_site_config": self.admin.locked_site_config,
         }
         admin.update({key: value for key, value in optional_admin.items() if value})
         return admin

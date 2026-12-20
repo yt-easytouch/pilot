@@ -5,6 +5,7 @@ from flask import jsonify
 from admin.backend.api.requests import ApiRequest
 from admin.backend.api.responses import error_response
 from admin.backend.api.v1.settings import settings_bp
+from admin.backend.middleware import locked_config_response
 from pilot.core.bench.config_files import MANAGED_COMMON_SITE_CONFIG_KEYS
 from pilot.exceptions import BenchError, MalformedSiteConfig
 
@@ -30,6 +31,8 @@ def update_common_site_config():
     """Merge a patch into common_site_config.json; `null` removes a key."""
     patch = ApiRequest.get_json_body()
     bench = ApiRequest.get_bench()
+    if isinstance(patch, dict) and (refused := locked_config_response(bench, patch)):
+        return refused
     try:
         return jsonify(bench.update_public_common_site_config(patch))
     except MalformedSiteConfig as error:

@@ -182,6 +182,16 @@ def _terminal_only_response(bench):
     return error_response("terminal_only", "This action is allowed only from the terminal (SSH).", 403)
 
 
+def locked_config_response(bench, keys):
+    """The error response when a config change touches a key this bench locks, or None."""
+    locked = sorted(set(keys) & set(bench.config.admin.locked_site_config))
+    if not locked:
+        return None
+    return error_response(
+        "locked_configuration", f"{', '.join(locked)} can only be changed from the terminal (SSH).", 403
+    )
+
+
 def _resolve_site_route(bench):
     """The site a site route names, if any."""
     if request.blueprint not in ("sites", "site_editor") or not request.view_args:

@@ -12,7 +12,7 @@ from admin.backend.api.v1.sites.shared import (
     site_name,
     site_not_found,
 )
-from admin.backend.middleware import require_scope
+from admin.backend.middleware import locked_config_response, require_scope
 from pilot.core.bench import Bench
 from pilot.exceptions import BenchError
 from pilot.internal.site_paths import site_config_path
@@ -44,9 +44,12 @@ def update_configuration(name: str):
         return malformed_body()
     if refused := server_access_locked_response():
         return refused
+    bench = Bench(bench_root)
+    if refused := locked_config_response(bench, data):
+        return refused
 
     try:
-        public = Bench(bench_root).site(name).config_file.update_public(data)
+        public = bench.site(name).config_file.update_public(data)
     except BenchError as error:
         return error_response("protected_configuration", str(error), 422)
     except Exception:

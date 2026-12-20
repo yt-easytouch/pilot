@@ -1380,3 +1380,43 @@ def test_terminal_only_list_survives_a_config_rewrite(tmp_path: Path) -> None:
     _set_terminal_only(tmp_path, ["sites.reinstall_site", "database.execute_query"])
     toml_path = tmp_path / "benches" / "current" / "bench.toml"
     assert BenchConfig.from_file(toml_path).admin.terminal_only == ["sites.reinstall_site", "database.execute_query"]
+
+
+def _set_locked_site_config(tmp_path: Path, keys: list[str]) -> None:
+    toml_path = tmp_path / "benches" / "current" / "bench.toml"
+    config = BenchConfig.from_file(toml_path)
+    config.admin.locked_site_config = keys
+    config.write(toml_path)
+
+
+def _site_with_config(tmp_path: Path, name: str = "example.localhost") -> Path:
+    config = tmp_path / "benches" / "current" / "sites" / name / "site_config.json"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("{}")
+    return config
+
+
+def test_locked_key_cannot_be_set_on_a_site_from_the_admin(tmp_path: Path) -> None:
+    client = _signed_in_client(tmp_path)
+    config = _site_with_config(tmp_path)
+    _set_locked_site_config(tmp_path, ["developer_mode"])
+    response = client.patch("/api/v1/sites/example.localhost/configuration", json={"developer_mode": 1})
+    assert response.status_code == 403
+    assert response.get_json()["error"]["code"] == "locked_configuration"
+    assert config.read_text() == "{}"
+
+
+def test_locked_key_cannot_be_set_bench_wide_from_the_admin(tmp_path: Path) -> None:
+    client = _signed_in_client(tmp_path)
+    _set_locked_site_config(tmp_path, ["developer_mode"])
+    response = client.patch("/api/v1/settings/common-site-config", json={"developer_mode": 1})
+    assert response.status_code == 403
+    assert response.get_json()["error"]["code"] == "locked_configuration"
+
+
+def test_unlocked_site_config_key_still_saves_from_the_admin(tmp_path: Path) -> None:
+    client = _signed_in_client(tmp_path)
+    _site_with_config(tmp_path)
+    _set_locked_site_config(tmp_path, ["developer_mode"])
+    response = client.patch("/api/v1/sites/example.localhost/configuration", json={"maintenance_mode": 1})
+    assert (response.get_json() or {}).get("error", {}).get("code") != "locked_configuration"

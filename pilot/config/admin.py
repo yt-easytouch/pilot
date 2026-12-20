@@ -43,6 +43,8 @@ class AdminConfig:
     recovery_codes: list[str] = field(default_factory=list)
     # Admin API endpoints, such as "sites.drop_site", that answer 403 so they run only from the CLI.
     terminal_only: list[str] = field(default_factory=list)
+    # Site config keys, such as "developer_mode", that the Admin may not change on a site or bench-wide.
+    locked_site_config: list[str] = field(default_factory=list)
 
     @property
     def central_url(self) -> str:
@@ -68,6 +70,7 @@ class AdminConfig:
             allow_bench_management=data.get("allow_bench_management", default_allow_bench_management()),
             recovery_codes=list(data.get("recovery_codes", [])),
             terminal_only=list(data.get("terminal_only", [])),
+            locked_site_config=list(data.get("locked_site_config", [])),
         )
 
     def set_password(self, password: str) -> None:
