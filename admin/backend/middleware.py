@@ -157,6 +157,10 @@ def _check_auth_request(app: Flask, bench_root):
     if response is not None:
         return response
 
+    response = _terminal_only_response(bench)
+    if response is not None:
+        return response
+
     response = _resolve_site_route(bench)
     if response is not None:
         return response
@@ -169,6 +173,13 @@ def _check_auth_request(app: Flask, bench_root):
         g.jwt_token or "",
     )
     return error_response("forbidden", error, 403) if error else None
+
+
+def _terminal_only_response(bench):
+    """The error response for an action that this bench allows only from the terminal, or None."""
+    if request.endpoint not in bench.config.admin.terminal_only:
+        return None
+    return error_response("terminal_only", "This action is allowed only from the terminal (SSH).", 403)
 
 
 def _resolve_site_route(bench):

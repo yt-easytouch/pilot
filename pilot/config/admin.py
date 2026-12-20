@@ -41,6 +41,8 @@ class AdminConfig:
     # an operator with server access can still read them; the API returns them only when
     # they are issued, never on demand.
     recovery_codes: list[str] = field(default_factory=list)
+    # Admin API endpoints, such as "sites.drop_site", that answer 403 so they run only from the CLI.
+    terminal_only: list[str] = field(default_factory=list)
 
     @property
     def central_url(self) -> str:
@@ -65,6 +67,7 @@ class AdminConfig:
             route=RoutePolicy.from_dict(data["route"]) if data.get("route") else None,
             allow_bench_management=data.get("allow_bench_management", default_allow_bench_management()),
             recovery_codes=list(data.get("recovery_codes", [])),
+            terminal_only=list(data.get("terminal_only", [])),
         )
 
     def set_password(self, password: str) -> None:

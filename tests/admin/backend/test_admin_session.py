@@ -1351,3 +1351,32 @@ def test_bootstrap_reports_central_when_it_is_managed(tmp_path: Path) -> None:
         common.central.bootstrapped = True
 
     assert client.get("/api/v1/bootstrap").get_json()["central"] is True
+
+
+def _set_terminal_only(tmp_path: Path, endpoints: list[str]) -> None:
+    toml_path = tmp_path / "benches" / "current" / "bench.toml"
+    config = BenchConfig.from_file(toml_path)
+    config.admin.terminal_only = endpoints
+    config.write(toml_path)
+
+
+def test_terminal_only_action_is_refused_in_the_admin(tmp_path: Path) -> None:
+    client = _signed_in_client(tmp_path)
+    _set_terminal_only(tmp_path, ["sites.drop_site"])
+    response = client.delete("/api/v1/sites/example.localhost")
+    assert response.status_code == 403
+    assert response.get_json()["error"]["code"] == "terminal_only"
+
+
+def test_action_not_listed_as_terminal_only_is_not_refused_for_it(tmp_path: Path) -> None:
+    client = _signed_in_client(tmp_path)
+    _set_terminal_only(tmp_path, ["sites.drop_site"])
+    response = client.post("/api/v1/sites/example.localhost/actions/clear-cache")
+    assert (response.get_json() or {}).get("error", {}).get("code") != "terminal_only"
+
+
+def test_terminal_only_list_survives_a_config_rewrite(tmp_path: Path) -> None:
+    _client(tmp_path)
+    _set_terminal_only(tmp_path, ["sites.reinstall_site", "database.execute_query"])
+    toml_path = tmp_path / "benches" / "current" / "bench.toml"
+    assert BenchConfig.from_file(toml_path).admin.terminal_only == ["sites.reinstall_site", "database.execute_query"]
