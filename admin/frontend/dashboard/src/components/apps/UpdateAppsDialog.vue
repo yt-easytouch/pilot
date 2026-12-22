@@ -42,6 +42,13 @@ const backup = computed({
   get: () => isMigrating.value && safeguard.value,
   set: (value: boolean) => (safeguard.value = value),
 })
+const backupAdvice = computed(() => {
+  if (!isMigrating.value)
+    return 'No migrate needed. Sites stay online and no backup is taken. Only web and workers restart.'
+  if (backup.value)
+    return 'Recommended. This update runs migrate, so sites are backed up first and you can revert it.'
+  return 'Without a backup you cannot revert this update. Take a backup of each site first.'
+})
 const updating = ref(false)
 const error = ref('')
 
@@ -161,6 +168,14 @@ const runUpdate = async () => {
         </div>
       </div>
     </template>
+
+    <p
+      v-if="selected.size && !checking"
+      class="mt-6 text-p-sm"
+      :class="isMigrating && !backup ? 'text-ink-amber-6' : 'text-ink-gray-6'"
+    >
+      {{ backupAdvice }}
+    </p>
 
     <ErrorMessage v-if="error" class="mt-4" :message="error" />
 
