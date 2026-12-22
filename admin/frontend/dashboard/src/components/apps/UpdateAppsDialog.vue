@@ -37,6 +37,11 @@ const updateLabel = computed(() => {
 })
 const isMigrating = computed(() => needsMigrate(selected.value, updates.value))
 const safeguard = ref(true)
+// An update without migrate changes touches no site, so it takes no backup.
+const backup = computed({
+  get: () => isMigrating.value && safeguard.value,
+  set: (value: boolean) => (safeguard.value = value),
+})
 const updating = ref(false)
 const error = ref('')
 
@@ -163,8 +168,8 @@ const runUpdate = async () => {
       <div class="flex items-center gap-2">
         <Checkbox
           v-if="selected.size"
-          v-model="safeguard"
-          label="Backup sites"
+          v-model="backup"
+          :label="isMigrating ? 'Backup sites' : 'No backup needed'"
           :disabled="!isMigrating"
         />
 
