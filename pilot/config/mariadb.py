@@ -18,9 +18,13 @@ class MariaDBConfig:
     memory_share: float = 0.5
     memory_high_mb: int | None = None
     memory_max_mb: int | None = None
+    # node_exporter on a separate database host, so its CPU, memory and disk are monitored.
+    metrics_url: str = ""
 
     def validate(self) -> None:
-        """Raise when the memory share is out of range."""
+        """Raise when the memory share is out of range or the metrics URL is not HTTP."""
         low, high = MEMORY_SHARE_RANGE
         if not low <= self.memory_share <= high:
             raise ConfigError(f"mariadb.memory_share must be between {low} and {high}.")
+        if self.metrics_url and not self.metrics_url.startswith(("http://", "https://")):
+            raise ConfigError("mariadb.metrics_url must be an http:// or https:// URL.")

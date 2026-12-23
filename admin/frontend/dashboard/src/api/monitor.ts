@@ -12,8 +12,8 @@ import type { TaskPayload } from '@/types/tasks'
 export const monitorApi = {
   stats: (): Promise<SystemMetrics> => request.get('metrics').json(),
 
-  history: (window: string): Promise<SystemHistory> =>
-    request.get('monitor/history', { searchParams: { window } }).json(),
+  history: (window: string, host: 'server' | 'database' = 'server'): Promise<SystemHistory> =>
+    request.get('monitor/history', { searchParams: { window, host } }).json(),
 
   dbHistory: (window: string): Promise<DatabaseHistory> =>
     request.get('database/history', { searchParams: { window } }).json(),

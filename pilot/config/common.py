@@ -179,6 +179,7 @@ class CommonConfig:
                 "socket_path": self.mariadb.socket_path,
                 "existing": self.mariadb.existing,
                 "memory_share": self.mariadb.memory_share,
+                "metrics_url": self.mariadb.metrics_url,
             },
             "postgres": {
                 "host": self.postgres.host,

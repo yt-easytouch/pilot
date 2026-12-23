@@ -11,26 +11,33 @@ DISK_SERIES = "Root Disk"
 
 class SystemMonitoringProvider(WindowedLogProvider):
     """Time-series for a window from the monitor logs: system metrics in a
-    shared JSON-Lines log, application metrics in a per-bench one."""
+    shared JSON-Lines log, application metrics in a per-bench one. The
+    `database` host reads the log of a separate database host instead."""
 
-    def __init__(self, bench_root: Path, window: str) -> None:
+    def __init__(self, bench_root: Path, window: str, host: str = "server") -> None:
         super().__init__(window)
         self._bench_root = bench_root
+        self._host = host
 
     def get_history(self) -> dict:
         """The system and process metrics history."""
         from pilot.config import BenchConfig
-        from pilot.config.monitor import bench_log_path, system_log_path
+        from pilot.config.monitor import bench_log_path, db_host_log_path, system_log_path
 
-        config = BenchConfig.read(self._bench_root)
-        app_log = bench_log_path(config.name)
+        if self._host == "database":
+            system = self.get_system_metrics(db_host_log_path())
+            application = {"earliest": None, "services": [], "cpu": [], "memory": []}
+        else:
+            config = BenchConfig.read(self._bench_root)
+            system = self.get_system_metrics(system_log_path())
+            application = self.get_application_metrics(bench_log_path(config.name), config.name)
         return {
             "window": self.window,
             "window_seconds": self.window_seconds,
             # Absolute epoch ms so the browser windows correctly regardless of its timezone.
             "now": self.now_ms(),
-            "system": self.get_system_metrics(system_log_path()),
-            "application": self.get_application_metrics(app_log, config.name),
+            "system": system,
+            "application": application,
         }
 
     def get_system_metrics(self, path: Path) -> dict:
@@ -40,16 +47,20 @@ class SystemMonitoringProvider(WindowedLogProvider):
             "earliest": self.get_earliest(path),
             "points": [self.build_system_point(when, metrics) for when, metrics in rows],
             "storage": self.get_latest_storage(rows),
-            "memory_total_bytes": self.get_latest_memory_total(rows),
+            "memory_total_bytes": self.get_latest_memory_value(rows, "total_bytes"),
+            "swap_total_bytes": self.get_latest_memory_value(rows, "swap_total_bytes"),
+            "cpu_count": next(
+                (metrics["cpu_count"] for _, metrics in reversed(rows) if "cpu_count" in metrics), None
+            ),
         }
 
     @staticmethod
-    def get_latest_memory_total(rows: list) -> float | None:
-        """The newest total memory, if any."""
+    def get_latest_memory_value(rows: list, key: str) -> float | None:
+        """The newest value of a memory field, if any."""
         for _, metrics in reversed(rows):
-            total = (metrics.get("memory") or {}).get("total_bytes")
-            if total is not None:
-                return total
+            value = (metrics.get("memory") or {}).get(key)
+            if value is not None:
+                return value
         return None
 
     def build_system_point(self, when: datetime, metrics: dict) -> dict:

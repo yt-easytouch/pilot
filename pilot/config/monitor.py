@@ -27,6 +27,11 @@ def db_log_path() -> Path:
     return monitor_log_dir() / "db-stats.log"
 
 
+def db_host_log_path() -> Path:
+    """The system metrics log of a separate database host."""
+    return monitor_log_dir() / "db-host-stats.log"
+
+
 def slow_query_log_path() -> Path:
     """The slow query log."""
     return monitor_log_dir() / "slow-queries.json"

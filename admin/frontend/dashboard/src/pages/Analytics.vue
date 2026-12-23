@@ -105,6 +105,7 @@ const VIEWS = [
   { key: 'system', label: 'System' },
   { key: 'database', label: 'Database' },
   { key: 'site', label: 'Site' },
+  { key: 'db-server', label: 'DB server' },
 ]
 const VIEW_KEYS = VIEWS.map((v) => v.key)
 const WINDOW_KEYS = WINDOWS.map((w) => w.key)
@@ -121,24 +122,34 @@ const initialWindow =
 const activeWindow = ref(view.value !== 'system' && initialWindow === 'live' ? '1h' : initialWindow)
 const isHistorical = computed(() => activeWindow.value !== 'live')
 
-const isServerScope = computed(() => view.value !== 'site')
+const isServerScope = computed(() => view.value === 'system' || view.value === 'database')
+// The DB server is a separate database host: the system charts, from its own log.
+const isDatabaseHost = computed(() => view.value === 'db-server')
+const hasDatabaseHost = ref(false)
 
 // Target, not metric: returning to the server keeps the metric on show. A
 // site has none of its own, so it has to land on System.
 const targetOptions = computed(() => [
   { label: 'Server', value: 'server', icon: 'lucide-server' },
+  ...(hasDatabaseHost.value
+    ? [{ label: 'DB server', value: 'db-server', icon: 'lucide-database' }]
+    : []),
   ...sites.value.map((site) => ({ label: site.name, value: site.name, icon: 'lucide-globe' })),
 ])
 const target = computed({
-  get: () => (view.value === 'site' ? activeSite.value : 'server'),
-  set: (value) =>
-    value === 'server' ? setView(isServerScope.value ? view.value : 'system') : selectSite(value),
+  get: () =>
+    view.value === 'site' ? activeSite.value : isDatabaseHost.value ? 'db-server' : 'server',
+  set: (value) => {
+    if (value === 'server') setView(isServerScope.value ? view.value : 'system')
+    else if (value === 'db-server') setView('db-server')
+    else selectSite(value)
+  },
 })
 
 const metricIcons: Record<string, string> = { system: 'lucide-gauge', database: 'lucide-database' }
 
-// Server-level metrics only; a site has one chart set and needs no picker.
-const metricOptions = VIEWS.filter((v) => v.key !== 'site').map((v) => ({
+// Server-level metrics only; a site and the DB server have one chart set each.
+const metricOptions = VIEWS.filter((v) => v.key in metricIcons).map((v) => ({
   label: v.label,
   value: v.key,
   icon: metricIcons[v.key],
@@ -172,6 +183,7 @@ const setView = (key: string) => {
   view.value = key
   if (key === 'system') setWindow(preferredWindow)
   else if (activeWindow.value === 'live') selectWindow('1h')
+  else if (key === 'db-server') loadHistory(activeWindow.value)
 }
 
 const selectSite = (name: string) => {
@@ -180,8 +192,9 @@ const selectSite = (name: string) => {
 }
 
 const selectWindow = (key: string) => {
-  if (view.value === 'system') setWindow(key)
-  else activeWindow.value = key
+  if (view.value === 'system') return setWindow(key)
+  activeWindow.value = key
+  if (isDatabaseHost.value) loadHistory(key)
 }
 
 // Site view
@@ -216,6 +229,7 @@ const limits = ref<Record<AlertKey, number>>({
   disk_space_limit: 0,
 })
 const cpuCount = ref<number | null>(null)
+const swapTotal = ref<number | null>(null)
 
 // Live mode state
 const stats = ref<SystemMetrics | null>(null)
@@ -346,8 +360,11 @@ const seedLiveHistory = async () => {
 const loadHistory = async (window: string) => {
   historyLoading.value = true
   historyError.value = ''
+  const host = isDatabaseHost.value ? 'database' : 'server'
   try {
-    const d = await monitorApi.history(window)
+    const d = await monitorApi.history(window, host)
+    // Switching between Server and DB server leaves the slower answer behind.
+    if (host !== (isDatabaseHost.value ? 'database' : 'server')) return
     if (hasApiError(d)) throw new Error(apiErrorMessage(d, 'Failed to load analytics.'))
 
     historyNow.value = d.now ?? Date.now()
@@ -616,7 +633,13 @@ const charts = computed(() =>
     ...(appWindowData.value.cpu.length ? [appCpuConfig.value, appMemConfig.value] : []),
   ].map((chart) => ({
     ...chart,
-    config: { ...chart.config, data: withDateTime(chart.config.data ?? []) },
+    // Resource alerts watch this server only.
+    ...(isDatabaseHost.value ? { alert: undefined } : {}),
+    config: {
+      ...chart.config,
+      data: withDateTime(chart.config.data ?? []),
+      ...(isDatabaseHost.value ? { referenceLines: [] } : {}),
+    },
   })),
 )
 
@@ -673,10 +696,14 @@ onMounted(async () => {
     .catch(() => null)
   monitorApi
     .systemInfo()
-    .then((info) => (cpuCount.value = info.cpu_count))
+    .then((info) => {
+      cpuCount.value = info.cpu_count
+      swapTotal.value = info.swap_total
+      hasDatabaseHost.value = Boolean(info.has_database_host)
+    })
     .catch(() => null)
 
-  if (view.value === 'system') {
+  if (view.value === 'system' || isDatabaseHost.value) {
     if (isHistorical.value) loadHistory(activeWindow.value)
     else {
       // Seed first: monitor history reaches a drawable chart in one shot.
@@ -755,9 +782,12 @@ onUnmounted(() => clearTimeout(statsTimer))
 
       <SystemStats
         v-else-if="showCharts"
+        :key="isDatabaseHost ? 'database' : 'server'"
+        :host="isDatabaseHost ? 'database' : 'server'"
         :points="currentPoints"
-        :cpu-count="cpuCount"
+        :cpu-count="isDatabaseHost ? (system.cpu_count ?? null) : cpuCount"
         :memory-total="memoryTotal"
+        :swap-total="isDatabaseHost ? (system.swap_total_bytes ?? null) : swapTotal"
         :disk="diskInfo ?? null"
         :disk-limit="limits.disk_space_limit"
       />
@@ -802,7 +832,7 @@ onUnmounted(() => clearTimeout(statsTimer))
       </div>
 
       <!-- WAF analytics (only renders when the WAF has logged activity) -->
-      <WafAnalytics :window="activeWindow" />
+      <WafAnalytics v-if="!isDatabaseHost" :window="activeWindow" />
     </template>
   </div>
 </template>

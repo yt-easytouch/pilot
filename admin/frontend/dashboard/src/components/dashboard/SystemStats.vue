@@ -12,11 +12,13 @@ interface Props {
   points: Point[]
   cpuCount: number | null
   memoryTotal: number | null
+  swapTotal?: number | null
   disk: { used_bytes: number | null; total_bytes: number | null } | null
   diskLimit: number
+  host?: 'server' | 'database'
 }
 
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), { swapTotal: null, host: 'server' })
 
 const cpuFields = ['Busy User', 'Busy System', 'Busy IOWait', 'Busy IRQ', 'Busy Other']
 const day = 86400 * 1000
@@ -84,7 +86,12 @@ const cards = computed(() => {
       percent: memoryTotal ? (memory / memoryTotal) * 100 : 0,
       facts: [
         { label: 'Avg', value: formatBytes(average(props.points.map((point) => point.Used ?? 0))) },
-        { label: 'Swap', value: formatBytes(latest['Swap Used'] ?? 0) },
+        {
+          label: 'Swap',
+          value: props.swapTotal
+            ? `${formatBytes(latest['Swap Used'] ?? 0)} of ${formatBytes(props.swapTotal)}`
+            : formatBytes(latest['Swap Used'] ?? 0),
+        },
       ],
     },
     {
@@ -106,7 +113,7 @@ const cards = computed(() => {
 
 onMounted(async () => {
   try {
-    const history = await monitorApi.history('1w')
+    const history = await monitorApi.history('1w', props.host)
 
     if (!hasApiError(history)) weekDisk.value = history.system.points
   } catch {}

@@ -26,6 +26,8 @@ class SystemMetricsHistory(TypedDict):
     points: list[ChartRow]
     storage: StorageSnapshot | None
     memory_total_bytes: int | None
+    swap_total_bytes: NotRequired[int | None]
+    cpu_count: NotRequired[int | None]
 
 
 class ApplicationMetricsHistory(TypedDict):
@@ -102,6 +104,7 @@ class SystemInfo(TypedDict):
     cpu_count: int | None
     memory_total: int
     swap_total: int
+    has_database_host: NotRequired[bool]
     kernel_version: str
     os_version: str
     runtime: dict[str, str]

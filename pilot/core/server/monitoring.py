@@ -18,8 +18,9 @@ from pilot.core.bench.telemetry import DatumCredential
 from pilot.core.notification.alert_log import FIRING, RESOLVED, AlertLog
 from pilot.core.server import Server
 from pilot.core.server.monitoring_config import MonitorConfigurator
+from pilot.core.server.monitoring_database_host import DatabaseHostMonitor
 from pilot.core.server.monitoring_datum import SEND_INTERVAL, TelemetryShipper
-from pilot.core.server.monitoring_proc import ProcMetricsReader
+from pilot.core.server.monitoring_proc import ProcMetricsReader, get_byte_rates, get_cpu_breakdown
 from pilot.core.server.monitoring_processes import ProcessResolver
 from pilot.core.site import uptime_monitoring
 from pilot.core.site.activity_rollup import SiteActivityRollup
@@ -88,28 +89,9 @@ class Monitor:
         assert self._cpu_before is not None, "sample_cpu() must run before compute_cpu()"
         fields_before, proc_before = self._cpu_before
         fields_after = self._cpu_fields()
-        delta = {key: fields_after[key] - fields_before[key] for key in fields_after}
-        delta_total = sum(delta.values())
+        delta_total = sum(fields_after[key] - fields_before[key] for key in fields_after)
 
-        if delta_total > 0:
-            percent = lambda ticks: round(ticks / delta_total * 100, 2)  # noqa: E731
-            self._cpu_breakdown = {
-                "user": percent(delta["user"] + delta["nice"]),
-                "system": percent(delta["system"]),
-                "iowait": percent(delta["iowait"]),
-                "irq": percent(delta["irq"] + delta["softirq"]),
-                "other": percent(delta["steal"]),
-                "idle": percent(delta["idle"]),
-            }
-        else:
-            self._cpu_breakdown = {
-                "user": 0.0,
-                "system": 0.0,
-                "iowait": 0.0,
-                "irq": 0.0,
-                "other": 0.0,
-                "idle": 100.0,
-            }
+        self._cpu_breakdown = get_cpu_breakdown(fields_before, fields_after)
         self._system_cpu = round(100 - self._cpu_breakdown["idle"], 2)
         self._proc_cpu = {
             pid: self._proc_usage(before, pid, delta_total) for pid, before in proc_before.items()
@@ -123,25 +105,8 @@ class Monitor:
         """Compute the network and disk rates over the sample window."""
         assert self._io_before is not None, "sample_io() must run before compute_io()"
         net_before, disk_before = self._io_before
-        net_after, disk_after = self._net_fields(), self._disk_io_fields()
-        self._network = {
-            "rx_bytes_per_sec": round(
-                (net_after["rx_bytes"] - net_before["rx_bytes"]) / CPU_SAMPLE_INTERVAL, 2
-            ),
-            "tx_bytes_per_sec": round(
-                (net_after["tx_bytes"] - net_before["tx_bytes"]) / CPU_SAMPLE_INTERVAL, 2
-            ),
-        }
-        self._disk_io = {
-            "read_bytes_per_sec": round(
-                (disk_after["read_bytes"] - disk_before["read_bytes"]) / CPU_SAMPLE_INTERVAL,
-                2,
-            ),
-            "write_bytes_per_sec": round(
-                (disk_after["write_bytes"] - disk_before["write_bytes"]) / CPU_SAMPLE_INTERVAL,
-                2,
-            ),
-        }
+        self._network = get_byte_rates(net_before, self._net_fields(), CPU_SAMPLE_INTERVAL)
+        self._disk_io = get_byte_rates(disk_before, self._disk_io_fields(), CPU_SAMPLE_INTERVAL)
 
     @property
     def log_path(self) -> Path:
@@ -253,8 +218,9 @@ class Monitor:
         self.send_alert_if_required(record)
         return record
 
-    def collect_database_metrics(self) -> dict | None:
-        """One raw MariaDB sample per host. Never crashes the daemon on a bad DB."""
+    def collect_database_metrics(self, total_ram_bytes: int | None = None) -> dict | None:
+        """One raw MariaDB sample per host. Never crashes the daemon on a bad DB.
+        `total_ram_bytes` is the memory of a separate database host; default is this host."""
         if self.bench.config.db_type != "mariadb":
             return None
         try:
@@ -273,7 +239,7 @@ class Monitor:
             record[key] = _to_int(status.get(key))
         for key in ("innodb_buffer_pool_size", "max_connections"):
             record[key] = _to_int(variables.get(key))
-        record["total_ram_bytes"] = self._memory_usage().get("total_bytes")
+        record["total_ram_bytes"] = total_ram_bytes or self._memory_usage().get("total_bytes")
         self._append(self.db_log_path, record)
         return record
 
@@ -419,9 +385,16 @@ def collect_metrics() -> None:
     if not monitors:
         return
 
+    # System/DB-wide metrics describe the shared host, not any one bench -
+    # collect them exactly once per tick, not once per bench.
+    host = monitors[0]
+    database_host = DatabaseHostMonitor.for_config(host.bench.config.mariadb)
+
     for monitor in monitors:
         monitor.sample_cpu()
         monitor.sample_io()
+    if database_host:
+        database_host.sample()
     time.sleep(CPU_SAMPLE_INTERVAL)
 
     for monitor in monitors:
@@ -429,11 +402,9 @@ def collect_metrics() -> None:
         monitor.compute_io()
         monitor.collect_application_metrics()
 
-    # System/DB-wide metrics describe the shared host, not any one bench -
-    # collect them exactly once per tick, not once per bench.
-    host = monitors[0]
     host.collect_system_metrics()
-    host.collect_database_metrics()
+    database_record = database_host.collect() if database_host else None
+    host.collect_database_metrics(database_record["memory"]["total_bytes"] if database_record else None)
     host.collect_slow_queries()
 
 

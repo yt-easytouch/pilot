@@ -11,6 +11,29 @@ NET_IFACE_EXCLUDE = {"lo", "lo0"}
 DISK_DEVICE_PATTERN = re.compile(r"^(sd[a-z]+|vd[a-z]+|xvd[a-z]+|nvme\d+n\d+|disk\d+)$")
 
 
+def get_cpu_breakdown(before: dict[str, float], after: dict[str, float]) -> dict[str, float]:
+    """The percent of CPU time in each state between two cpu_fields readings."""
+    delta = {key: after[key] - before[key] for key in after}
+    total = sum(delta.values())
+    if total <= 0:
+        return {"user": 0.0, "system": 0.0, "iowait": 0.0, "irq": 0.0, "other": 0.0, "idle": 100.0}
+
+    percent = lambda ticks: round(ticks / total * 100, 2)  # noqa: E731
+    return {
+        "user": percent(delta["user"] + delta["nice"]),
+        "system": percent(delta["system"]),
+        "iowait": percent(delta["iowait"]),
+        "irq": percent(delta["irq"] + delta["softirq"]),
+        "other": percent(delta["steal"]),
+        "idle": percent(delta["idle"]),
+    }
+
+
+def get_byte_rates(before: dict[str, int], after: dict[str, int], seconds: float) -> dict[str, float]:
+    """Each byte counter as `<name>_per_sec` over the seconds between two readings."""
+    return {f"{key}_per_sec": round((after[key] - before[key]) / seconds, 2) for key in after}
+
+
 class ProcMetricsReader:
     """Host and per-process metric reads. Counters a platform cannot report -
     PSS, per-process IO, and the iowait/irq/steal CPU slices outside Linux -
@@ -33,9 +56,7 @@ class ProcMetricsReader:
     def net_fields(self) -> dict[str, int]:
         """The network counters, without loopback and virtual interfaces."""
         counters = psutil.net_io_counters(pernic=True)
-        interfaces = [
-            counter for name, counter in counters.items() if name not in NET_IFACE_EXCLUDE
-        ]
+        interfaces = [counter for name, counter in counters.items() if name not in NET_IFACE_EXCLUDE]
         return {
             "rx_bytes": sum(counter.bytes_recv for counter in interfaces),
             "tx_bytes": sum(counter.bytes_sent for counter in interfaces),
@@ -101,6 +122,7 @@ class ProcMetricsReader:
             "cached_bytes": cached_bytes,
             "free_bytes": free_bytes,
             "swap_used_bytes": int(swap.used),
+            "swap_total_bytes": int(swap.total),
             "percent": round(used_bytes / total_bytes * 100, 2) if total_bytes else 0.0,
         }
 

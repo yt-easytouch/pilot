@@ -117,8 +117,11 @@ def get_monitor_history():
 
     bench_root = ApiRequest.get_bench_root()
     window = request.args.get("window", "1h")
+    host = request.args.get("host", "server")
+    if host not in ("server", "database"):
+        return error_response("invalid_host", "host must be server or database.", 400)
     try:
-        return jsonify(SystemMonitoringProvider(bench_root, window).get_history())
+        return jsonify(SystemMonitoringProvider(bench_root, window, host).get_history())
     except Exception:
         return error_response(
             "monitor_history_unavailable",
@@ -173,6 +176,7 @@ def system_info():
             "cpu_count": os.cpu_count(),
             "memory_total": mem.total,
             "swap_total": swap.total,
+            "has_database_host": bool(config.mariadb.metrics_url),
             "kernel_version": HostPlatform().kernel_version,
             "os_version": HostPlatform().os_version,
             "runtime": OSProvider(bench_root, config).get_versions(),

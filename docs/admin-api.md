@@ -225,6 +225,8 @@ The first three sections come from MariaDB's Performance Schema, so they are emp
 
 The live view loads `/metrics` and `/monitor/history` independently. If `/metrics` fails, the top bar shows the error and the application charts still refresh from `/monitor/history`.
 
+`GET /monitor/history?host=database` returns the same system history for the separate database host set by [`mariadb.metrics_url`](configuration.md#shared-host-configuration), with `cpu_count` and `swap_total_bytes`, and no application metrics. `GET /system` reports `has_database_host`. The database host has no live view.
+
 ### Setup
 
 Every `/setup/*` route needs a session, like the rest of the API. The Admin password is set when the bench is created (`pilot new`), so there is no unauthenticated window: a browser reaches the wizard through the `?sid=` link that `pilot start` prints, or by signing in with that password. `POST /benches` returns a `setup_link` token for the same purpose.

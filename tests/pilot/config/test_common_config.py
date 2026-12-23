@@ -20,7 +20,13 @@ def test_read_missing_file_returns_defaults(tmp_path: Path) -> None:
 
 def test_write_then_read_round_trips(tmp_path: Path) -> None:
     config = CommonConfig(
-        mariadb=MariaDBConfig(host="db.internal", port=3307, root_password="s3cret", admin_user="root"),
+        mariadb=MariaDBConfig(
+            host="db.internal",
+            port=3307,
+            root_password="s3cret",
+            admin_user="root",
+            metrics_url="http://10.0.0.3:9100/metrics",
+        ),
         postgres=PostgresConfig(host="pg.internal", port=5433, root_password="pgsecret"),
         letsencrypt=LetsEncryptConfig(email="ops@example.com"),
         central=CentralConfig(
